@@ -6,6 +6,8 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
+from model.mask_assembly import MASK_CHANNELS
+
 
 def conv_block(in_channels, out_channels, kernels):
     layers = []
@@ -31,7 +33,8 @@ def fusion_block(in_channels, hidden_channels, out_channels, final=False):
 
 
 def channel_drop_state():
-    all_maps = [1] * 9
+    """Sample the original FSS, query-only and pseudo-support channel groups."""
+    all_maps = [1] * len(MASK_CHANNELS)
     query_only = [1, 0, 0, 0, 0, 0, 0, 0, 0]
     query_affinity = [1, 0, 1, 0, 0, 0, 0, 0, 0]
     support_context = [1, 1, 0, 0, 0, 0, 0, 0, 0]
@@ -62,11 +65,13 @@ def upsample(values, *, size=None, scale_factor=None):
 
 
 class HierarchicalDecoder(nn.Module):
+    """Fuse multiscale assembled priors with low-level query features."""
+
     def __init__(self, stage_depths):
         super().__init__()
         self.stage_depths = stage_depths
-        self.stage4_encoder = conv_block(9 * stage_depths[3], [16, 64, 128], [3, 3, 3])
-        self.stage3_encoder = conv_block(9 * stage_depths[2], [16, 64, 128], [5, 3, 3])
+        self.stage4_encoder = conv_block(len(MASK_CHANNELS) * stage_depths[3], [16, 64, 128], [3, 3, 3])
+        self.stage3_encoder = conv_block(len(MASK_CHANNELS) * stage_depths[2], [16, 64, 128], [5, 3, 3])
         self.deep_fusion = conv_block(256, [128, 128, 128], [3, 3, 3])
         self.stage2_fusion = fusion_block(128 + 512, 128, 64)
         self.stage1_fusion = fusion_block(64 + 256, 64, 16)
@@ -74,11 +79,12 @@ class HierarchicalDecoder(nn.Module):
 
     def forward(self, training_free, high_order, query_features, output_size):
         stage1, stage2, stage3, stage4 = self.stage_depths
-        mask, weight = channel_drop_state() if self.training else ([1] * 9, 0.5)
-        mask = training_free[0].new_tensor(mask).view(1, 9, 1, 1)
+        mask, weight = channel_drop_state() if self.training else ([1] * len(MASK_CHANNELS), 0.5)
+        mask = training_free[0].new_tensor(mask).view(1, len(MASK_CHANNELS), 1, 1)
 
         deep = einops.rearrange(training_free[-stage4:], 'l b c h w -> b (l c) h w')
         refined = einops.rearrange(high_order, 'l b c h w -> b (l c) h w')
+        # Fuse PFMAU and HOMAU results before dropping the same channels at each scale.
         deep = deep * weight + refined * (1 - weight)
         deep = self.stage4_encoder(deep * einops.repeat(mask, 'b c h w -> b (l c) h w', l=stage4))
 

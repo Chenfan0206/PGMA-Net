@@ -1,4 +1,4 @@
-"""Prior adapter: class-agnostic textual and visual probability maps."""
+"""Convert CLIP and support features into class-agnostic prior maps."""
 from dataclasses import dataclass
 
 import einops
@@ -8,21 +8,21 @@ from torch.nn import functional as F
 
 
 @dataclass
-class LayerPrior:
-    context: torch.Tensor
-    pseudo_context: torch.Tensor
-    support_self: torch.Tensor
-    support_query: torch.Tensor
-    query_self: torch.Tensor
-    pseudo_query: torch.Tensor
+class VisualPriors:
+    """Query maps guided by the support mask and by the support text prior."""
+
+    support_guided: torch.Tensor
+    pseudo_support_guided: torch.Tensor
 
 
 @dataclass
 class EpisodePriors:
+    """Text and visual priors for the query and its support image."""
+
     query_text: torch.Tensor
     support_text: torch.Tensor
     support_mask: torch.Tensor
-    layers: list[LayerPrior]
+    layers: list[VisualPriors]
 
 
 def normalize_map(values):
@@ -39,6 +39,7 @@ def weighted_pool(features, mask):
 
 
 def visual_context(query, support, mask):
+    """Compare each query pixel with the masked support feature average."""
     support = torch.relu(support)
     mask = F.interpolate(mask, size=support.shape[-2:], mode='bilinear', align_corners=True)
     prototype = weighted_pool(support, mask).squeeze(-1).squeeze(-1)
@@ -52,20 +53,9 @@ def visual_context(query, support, mask):
     return torch.where(torch.isnan(context.float()), torch.zeros_like(context), context).unsqueeze(1)
 
 
-def correlation(first, second):
-    first = first / (first.norm(dim=-1, keepdim=True) + 1e-8)
-    second = second / (second.norm(dim=-1, keepdim=True) + 1e-8)
-    return torch.bmm(first, second.permute(0, 2, 1))
-
-
-def spatial_features(features, mask=None):
-    if mask is not None:
-        mask = F.interpolate(mask, size=features.shape[-2:], mode='bilinear', align_corners=True)
-        features = features * mask
-    return einops.rearrange(torch.relu(features), 'b c h w -> b (h w) c')
-
-
 class PriorAdapter(nn.Module):
+    """Produce CLIP text maps and support-guided visual maps."""
+
     def __init__(self, num_classes, text_channels):
         super().__init__()
         self.register_buffer('text_embeddings', torch.empty(num_classes, text_channels))
@@ -73,6 +63,7 @@ class PriorAdapter(nn.Module):
         self.text_projection = nn.Conv2d(2048, text_channels, 1)
 
     def text_prior(self, features, class_ids, output_size):
+        """Project CLIP visual features onto text classes and select the episode class."""
         features = self.text_projection(self.value_projection(features))
         features = features / features.norm(dim=1, keepdim=True)
         scores = F.conv2d(features, self.text_embeddings[:, :, None, None])
@@ -86,17 +77,8 @@ class PriorAdapter(nn.Module):
         support_text = self.text_prior(support_features[-1], class_ids, support_mask.shape[-2:])
         layers = []
         for query, support in zip(query_features, support_features):
-            context = visual_context(query, support, support_mask)
-            pseudo_context = visual_context(query, support, support_text)
-            support_pixels = spatial_features(support, support_mask)
-            query_pixels = spatial_features(query)
-            pseudo_pixels = spatial_features(query, query_text)
-            layers.append(LayerPrior(
-                context=context,
-                pseudo_context=pseudo_context,
-                support_self=correlation(support_pixels, support_pixels),
-                support_query=correlation(support_pixels, query_pixels),
-                query_self=correlation(query_pixels, query_pixels),
-                pseudo_query=correlation(pseudo_pixels, pseudo_pixels),
+            layers.append(VisualPriors(
+                support_guided=visual_context(query, support, support_mask),
+                pseudo_support_guided=visual_context(query, support, support_text),
             ))
         return EpisodePriors(query_text, support_text, support_mask, layers)

@@ -33,14 +33,42 @@ The CLIP ResNet encoder, prior adapter, mask assembly and hierarchical decoder a
 | File | Responsibility |
 | --- | --- |
 | `model/clip_resnet.py` | Frozen CLIP-RN50 / CLIP-RN101 visual encoder |
-| `model/prior.py` | Visual and textual class-agnostic priors and affinities |
-| `model/mask_assembly.py` | Training-free and high-order prior-guided mask assembly |
-| `model/decoder.py` | Hierarchical decoder with channel-drop training |
+| `model/prior.py` | Prior Adapter for textual and support-guided visual maps |
+| `model/affinity.py` | Parameter-free support/query affinities |
+| `model/mask_assembly.py` | General Assemble Unit (GAU), PFMAU and HOMAU |
+| `model/decoder.py` | Hierarchical Decoder with Channel-Drop Mechanism (HDCDM) |
 | `model/losses.py` | Binary focal and Dice objective |
 | `model/backbone.py` | PGMA-Net forward pass |
 | `model/checkpoint.py` | Legacy checkpoint migration and strict loading |
 
 A forward pass processes one support image. The evaluation script averages predicted probabilities from all support images for multi-shot segmentation.
+
+## Paper contributions in the implementation
+
+The method section of the arXiv v1 paper describes a class-agnostic mapping from priors and affinities to segmentation masks. The forward pass follows that sequence. [Paper, Section III](https://arxiv.org/html/2308.07539v1#S3)
+
+1. **Prior Adapter** projects query and support features into CLIP's text space and selects the episode class, yielding query and support textual maps. It also produces visual maps using the support annotation and the support textual map.
+2. **Affinity Extractor** computes support self-affinity `A_ss`, support-to-query affinity `A_sq` and query self-affinity `A_qq`. A further query self-affinity uses the query textual map as its mask.
+3. **PGMAM** applies a shared GAU operation to a prior and its normalized affinity. PFMAU uses the parameter-free affinities, while HOMAU uses affinities refined by the two cross-attention layers.
+4. **HDCDM** fuses assembled maps across feature scales and combines them with low-level query features. During training, channel drop samples groups of maps and a PFMAU/HOMAU fusion weight.
+
+At 384 × 384 input resolution, HOMAU refines the final stage's 12 × 12 affinities. Its nine maps are fused with the corresponding PFMAU maps before entering the decoder. When the final feature grid has a different number of positions, the released implementation uses the parameter-free affinities in both branches. The ordered channels below are shared across stages and must retain their order when loading trained decoder weights.
+
+| Channel | Input to the decoder |
+| --- | --- |
+| `query_text` | Query CLIP text prior |
+| `support_visual` | Support-mask-guided visual prior |
+| `query_self_from_text` | Query text prior assembled with `A_qq` |
+| `query_self_from_support_visual` | Support-guided visual prior assembled with `A_qq` |
+| `support_query_from_mask` | Support mask transferred through `A_sq` |
+| `support_query_from_text` | Support text prior transferred through `A_sq` |
+| `pseudo_support_visual` | Visual prior guided by the support text map |
+| `query_self_from_pseudo_support_visual` | That visual prior assembled with `A_qq` |
+| `pseudo_query_from_text` | Query text prior assembled with text-masked query self-affinity |
+
+### Details of the released implementation
+
+The executable path preserves the published checkpoints' behavior. The paper's equations describe a maximum over cross-affinity for the visual prior, whereas the released implementation uses a masked support-feature average followed by cosine similarity. The text prior is selected after a softmax over classes. The released cross-attention also omits the layer normalization and feed-forward layers shown in the paper's high-order affinity equations. The paper describes ten concatenated priors and a cross-entropy/Dice objective, while the released code uses the nine channels above, fuses PFMAU/HOMAU in the final stage, and uses focal/Dice loss. These details are important when comparing this implementation with the paper's equations.
 
 ## Dataset layout
 

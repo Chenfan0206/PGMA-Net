@@ -5,6 +5,7 @@ from typing import NamedTuple
 import torch
 from torch import nn
 
+from model.affinity import AffinityExtractor
 from model.checkpoint import load_frozen_weights
 from model.clip_resnet import BACKBONE_SPECS, CLIPResNet
 from model.decoder import HierarchicalDecoder
@@ -45,6 +46,7 @@ class PGMANet(nn.Module):
         self.final_stage_depth = stage_depths[-1]
         self.backbone = CLIPResNet(stage_depths)
         self.prior_adapter = PriorAdapter(DATASET_CLASSES[dataset], text_channels)
+        self.affinity_extractor = AffinityExtractor()
         self.mask_assembly = MaskAssembly()
         self.decoder = HierarchicalDecoder(stage_depths)
         self.mask_assembly.apply(initialize_trainable)
@@ -76,7 +78,13 @@ class PGMANet(nn.Module):
                 batch['class_id'],
                 output_size,
             )
-        training_free, high_order = self.mask_assembly(priors, self.final_stage_depth)
+            affinities = self.affinity_extractor(
+                query_features[self.deep_start:],
+                support_features[self.deep_start:],
+                support_mask,
+                priors.query_text,
+            )
+        training_free, high_order = self.mask_assembly(priors, affinities, self.final_stage_depth)
         logits = self.decoder(training_free, high_order, query_features, output_size)
         return SegmentationOutput(
             logits,

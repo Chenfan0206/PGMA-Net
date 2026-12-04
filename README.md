@@ -118,13 +118,23 @@ To use an existing dataset in this layout, skip preparation and run `python tool
 
 ## Evaluation
 
-Download the PASCAL-5<sup>i</sup> CLIP-RN101 `checkpoints.zip` from [Releases](https://github.com/Chenfan0206/PGMA-Net/releases) and extract it in the project directory:
+Download the checkpoint archive for your dataset and backbone:
+
+| Dataset | Backbone | Checkpoints |
+| --- | --- | --- |
+| PASCAL-5<sup>i</sup> | CLIP-RN101 | [Download](https://github.com/Chenfan0206/PGMA-Net/releases/download/ckpt_for_pacal5i_CLIPRN101/checkpoints.zip) |
+| COCO-20<sup>i</sup> | CLIP-RN101 | [Download](https://github.com/Chenfan0206/PGMA-Net/releases/download/coco20i-cliprn101-rn50/coco20i-CLIPRN101.zip) |
+| COCO-20<sup>i</sup> | CLIP-RN50 | [Download](https://github.com/Chenfan0206/PGMA-Net/releases/download/coco20i-cliprn101-rn50/coco20i-CLIPRN50.zip) |
+
+Each archive contains checkpoints for all four folds. Extract the downloaded archive in the project directory; for example:
 
 ```bash
-unzip checkpoints.zip -d .
+unzip coco20i-CLIPRN101.zip -d .
 ```
 
-For example, evaluate fold 0:
+For the PASCAL archive, use `unzip checkpoints.zip -d .`. Checksums for the COCO archives and individual weights are available in the [COCO release](https://github.com/Chenfan0206/PGMA-Net/releases/tag/coco20i-cliprn101-rn50).
+
+For example, evaluate PASCAL-5<sup>i</sup> fold 0 with CLIP-RN101:
 
 ```bash
 CUDA_VISIBLE_DEVICES=0 python test.py \
@@ -133,7 +143,16 @@ CUDA_VISIBLE_DEVICES=0 python test.py \
   --load=checkpoints/pascal5i-CLIPRN101/fold0/epoch_65_miou_76.80891418457031.pt
 ```
 
-Select folds 0–3 and their corresponding checkpoints. COCO-20<sup>i</sup> evaluation requires a matching fold checkpoint from your own copy; pass its path to `--load`, set `--benchmark=coco`, and choose `--backbone=RN50` or `RN101`. Set `--nshot=5` for five-shot evaluation; predictions from the support images are combined by averaging their probabilities. Add `--visualize` to save predictions.
+For COCO-20<sup>i</sup>, select the corresponding backbone and checkpoint. For example, evaluate fold 0 with CLIP-RN101:
+
+```bash
+CUDA_VISIBLE_DEVICES=0 python test.py \
+  --benchmark=coco --backbone=RN101 --fold=0 --nshot=1 \
+  --datapath=Datasets_HSN --bsz=8 \
+  --load=checkpoints/coco20i-CLIPRN101/fold0/epoch_50_miou_55.23356628417969.pt
+```
+
+Select folds 0–3 and their corresponding checkpoints. Set `--nshot=5` for five-shot evaluation; predictions from the support images are combined by averaging their probabilities. Add `--visualize` to save predictions.
 
 The following results average the four folds, using 1,000 evaluation episodes per fold and setting:
 

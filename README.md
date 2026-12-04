@@ -118,7 +118,13 @@ To use an existing dataset in this layout, skip preparation and run `python tool
 
 ## Evaluation
 
-Download the desired fold checkpoint from [Releases](https://github.com/Chenfan0206/PGMA-Net/releases). For example, evaluate PASCAL-5<sup>i</sup> fold 0 with CLIP-RN101:
+Download the PASCAL-5<sup>i</sup> CLIP-RN101 `checkpoints.zip` from [Releases](https://github.com/Chenfan0206/PGMA-Net/releases) and extract it in the project directory:
+
+```bash
+unzip checkpoints.zip -d .
+```
+
+For example, evaluate fold 0:
 
 ```bash
 CUDA_VISIBLE_DEVICES=0 python test.py \
@@ -127,7 +133,7 @@ CUDA_VISIBLE_DEVICES=0 python test.py \
   --load=checkpoints/pascal5i-CLIPRN101/fold0/epoch_65_miou_76.80891418457031.pt
 ```
 
-Select folds 0–3 and their corresponding checkpoints. For COCO-20<sup>i</sup>, set `--benchmark=coco` and choose `--backbone=RN50` or `RN101`. Set `--nshot=5` for five-shot evaluation; predictions from the support images are combined by averaging their probabilities. Add `--visualize` to save predictions.
+Select folds 0–3 and their corresponding checkpoints. COCO-20<sup>i</sup> evaluation requires a matching fold checkpoint from your own copy; pass its path to `--load`, set `--benchmark=coco`, and choose `--backbone=RN50` or `RN101`. Set `--nshot=5` for five-shot evaluation; predictions from the support images are combined by averaging their probabilities. Add `--visualize` to save predictions.
 
 The following results average the four folds, using 1,000 evaluation episodes per fold and setting:
 

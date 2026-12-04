@@ -8,3 +8,4 @@ repository
 data/VOCdevkit 
 log
 logs
+pretrained/

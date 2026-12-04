@@ -4,7 +4,7 @@ Visual and Textual Prior Guided Mask Assemble for Few-Shot Segmentation and Beyo
 
 ## Abstract
 
-Few-shot segmentation (FSS) aims to segment the novel classes with a few annotated images. Due to CLIP's advantages of aligning visual and textual information, the integration of CLIP can enhance the generalization ability of FSS model. However, even with the CLIP model, the existing CLIP-based FSS methods are still subject to the biased prediction towards base classes, which is caused by the class-specific feature level interactions. To solve this issue, we propose a visual and textual Prior Guided Mask Assemble Network (PGMA-Net). It employs a class-agnostic mask assembly process to alleviate the bias, and formulates diverse tasks into a unified manner by assembling the prior through affinity. Specifically, the class-relevant textual and visual features are first transformed to class-agnostic prior in the form of probability map. Then, a Prior-Guided Mask Assemble Module (PGMAM) including multiple General Assemble Units (GAUs) is introduced. It considers diverse and plug-and-play interactions, such as visual-textual, inter- and intra-image, training-free, and high-order ones. Lastly, to ensure the class-agnostic ability, a Hierarchical Decoder with Channel-Drop Mechanism (HDCDM) is proposed to flexibly exploit the assembled masks and low-level features, without relying on any class-specific information. It achieves new state-of-the-art results in the FSS task, with mIoU of $77.6$ on $\text{PASCAL-}5^i$ and $59.4$ on $\text{COCO-}20^i$ in 1-shot scenario. Beyond this, we show that without extra re-training, the proposed PGMA-Net can solve bbox-level and cross-domain FSS, co-segmentation, zero-shot segmentation (ZSS) tasks, leading an any-shot segmentation framework. 
+Few-shot segmentation (FSS) aims to segment the novel classes with a few annotated images. Due to CLIP's advantages of aligning visual and textual information, the integration of CLIP can enhance the generalization ability of FSS model. However, even with the CLIP model, the existing CLIP-based FSS methods are still subject to the biased prediction towards base classes, which is caused by the class-specific feature level interactions. To solve this issue, we propose a visual and textual Prior Guided Mask Assemble Network (PGMA-Net). It employs a class-agnostic mask assembly process to alleviate the bias, and formulates diverse tasks into a unified manner by assembling the prior through affinity. Specifically, the class-relevant textual and visual features are first transformed to class-agnostic prior in the form of probability map. Then, a Prior-Guided Mask Assemble Module (PGMAM) including multiple General Assemble Units (GAUs) is introduced. It considers diverse and plug-and-play interactions, such as visual-textual, inter- and intra-image, training-free, and high-order ones. Lastly, to ensure the class-agnostic ability, a Hierarchical Decoder with Channel-Drop Mechanism (HDCDM) is proposed to flexibly exploit the assembled masks and low-level features, without relying on any class-specific information. It achieves new state-of-the-art results in the FSS task, with mIoU of $77.6$ on $\text{PASCAL-}5^i$ and $59.4$ on $\text{COCO-}20^i$ in 1-shot scenario. Beyond this, we show that without extra re-training, the proposed PGMA-Net can solve bbox-level and cross-domain FSS, co-segmentation, zero-shot segmentation (ZSS) tasks, leading an any-shot segmentation framework.
 
 ## motivation
 ![motivation](assets/motivation.png)
@@ -18,145 +18,101 @@ Few-shot segmentation (FSS) aims to segment the novel classes with a few annotat
 ## coco-20i
 ![framework](assets/coco-20i.png)
 
-## Prepare the Datasets
+## Installation
 
-Enter the `data` directory, create and enter the directory `coco` and download the COCO 2017 train and val images and the COCO 2014 annotations from the [COCO website](https://cocodataset.org/#download):
-
-```bash
-cd data
-mkdir coco
-cd coco
-wget http://images.cocodataset.org/zips/train2017.zip
-wget http://images.cocodataset.org/zips/val2017.zip
-wget http://images.cocodataset.org/annotations/annotations_trainval2014.zip
-```
-
-Unzip the files:
+Install the CUDA-compatible PyTorch and torchvision build for your GPU, then install the remaining dependencies:
 
 ```bash
-unzip train2017.zip
-unzip val2017.zip
-unzip annotations_trainval2014.zip
-rm -rf train2017.zip val2017.zip annotations_trainval2014.zip
+pip install -r requirements.txt
 ```
 
-The `coco` directory should now contain the following files and directories:
+The CLIP ResNet encoder, prior adapter, mask assembly and hierarchical decoder are implemented directly in PyTorch. The inference and training code does not require MaskCLIP, MMCV or MMSegmentation.
 
-```
-coco
-├── annotations
-│   ├── captions_train2014.json
-│   ├── captions_val2014.json
-│   ├── instances_train2014.json
-│   ├── instances_val2014.json
-|   ├── person_keypoints_train2014.json
-|   └── person_keypoints_val2014.json
-├── train2017
-└── val2017
+## Model structure
+
+| File | Responsibility |
+| --- | --- |
+| `model/clip_resnet.py` | Frozen CLIP-RN50 / CLIP-RN101 visual encoder |
+| `model/prior.py` | Visual and textual class-agnostic priors and affinities |
+| `model/mask_assembly.py` | Training-free and high-order prior-guided mask assembly |
+| `model/decoder.py` | Hierarchical decoder with channel-drop training |
+| `model/losses.py` | Binary focal and Dice objective |
+| `model/backbone.py` | PGMA-Net forward pass |
+| `model/checkpoint.py` | Legacy checkpoint migration and strict loading |
+
+A forward pass processes one support image. The evaluation script averages predicted probabilities from all support images for multi-shot segmentation.
+
+## Dataset layout
+
+The episodic split files are included in `data/splits/`. Provide the datasets under the directory passed to `--datapath` (default: `Datasets_HSN`).
+
+```text
+Datasets_HSN/
+├── VOC2012/
+│   ├── JPEGImages/
+│   └── SegmentationClassAug/
+└── COCO2014/
+    ├── train2014/
+    ├── val2014/
+    └── annotations/
+        ├── train2014/
+        └── val2014/
 ```
 
-Now, join the images of the train and val sets into a single directory:
+For COCO, use the preprocessed class-index PNG masks corresponding to the images in the supplied fold metadata. For Pascal, use VOC 2012 with the augmented segmentation masks (SBD).
+
+## Inference
+
+The original [Pascal-5i RN101 release](https://github.com/Chenfan0206/PGMA-Net/releases/tag/ckpt_for_pacal5i_CLIPRN101) can be loaded directly. The inference script automatically migrates original checkpoint keys and validates the resulting state dictionary. No separate CLIP initialization files are needed for inference with a full checkpoint.
 
 ```bash
-mv val2017/* train2017
-mv train2017 train_val_2017
-rm -rf val2017
+CUDA_VISIBLE_DEVICES=0 python test.py \
+  --benchmark=pascal --backbone=RN101 --fold=0 --nshot=1 \
+  --datapath=Datasets_HSN --bsz=8 \
+  --load=checkpoints/pascal5i-CLIPRN101/fold0/epoch_65_miou_76.80891418457031.pt
 ```
 
-Finally, you will have to rename image filenames in the COCO 2014 annotations to match the filenames in the `train_val_2017` directory. To do this, run the following script:
+For a COCO checkpoint, use `--benchmark=coco` and select `--backbone=RN50` or `--backbone=RN101`. Use `--nshot=5` for five-shot evaluation. Add `--visualize` to save episode predictions.
+
+## Training
+
+To initialize a new decoder, extract the frozen visual encoder and text priors from a complete matching checkpoint:
 
 ```bash
-python main.py rename_coco20i_json --instances_path data/coco/annotations/instances_train2014.json
-python main.py rename_coco20i_json --instances_path data/coco/annotations/instances_val2014.json
+python -m model.checkpoint \
+  checkpoints/pascal5i-CLIPRN101/fold0/epoch_65_miou_76.80891418457031.pt \
+  pretrained/clip/voc-RN101.pt --frozen-only
 ```
 
-Setting up [PASCAL VOC 2012](http://host.robots.ox.ac.uk/pascal/VOC/) Dataset with augmented data.
-
-### 1. Instruction to download
-``` bash
-bash data/script/setup_voc12.sh data/pascal
-``` 
-```bash
-data/
-└── pascal/
-    ├── Annotations
-    ├── ImageSets/
-    │   └── Segmentation
-    ├── JPEGImages
-    ├── SegmentationObject
-    └── SegmentationClass
-``` 
-### 2. Add SBD Augmentated training data
-- Convert by yourself ([here](https://github.com/shelhamer/fcn.berkeleyvision.org/tree/master/data/pascal)).
-- Or download pre-converted files ([here](https://github.com/DrSleep/tensorflow-deeplab-resnet#evaluation)), **(Prefer this method)**.
-
-After the download move it into the pascal folder.
+For COCO, use the matching checkpoint and save the frozen weights as `pretrained/clip/coco-RN50.pt` or `pretrained/clip/coco-RN101.pt`. The code keeps the encoder and prior adapter frozen while training the mask assembly and hierarchical decoder.
 
 ```bash
-unzip SegmentationClassAug.zip -d data/pascal
+CUDA_VISIBLE_DEVICES=0 python train.py \
+  --benchmark=pascal --backbone=RN101 --fold=0 --bsz=16 \
+  --niter=100 --logpath=pascal/CLIPRN101 --nworker=8 --lr=1e-4
 ```
+
+The optional legacy strong augmentation mode requires `imgaug` in addition to the listed dependencies.
+
+## Migrating checkpoints
+
+To export a checkpoint in the current layout:
 
 ```bash
-data/
-└── pascal/
-    ├── Annotations
-    ├── ImageSets/
-    │   └── Segmentation
-    ├── JPEGImages
-    ├── SegmentationObject
-    ├── SegmentationClass
-    └── SegmentationClassAug #ADDED
-``` 
-
-### 3. Download official sets as ImageSets/SegmentationAug list
-From: https://github.com/kazuto1011/deeplab-pytorch/files/2945588/list.zip
-
-```bash
-# Unzip the file
-unzip list.zip -d data/pascal/ImageSets/
-# Move file into Segmentation folder
-mv data/pascal/ImageSets/list/* data/pascal/ImageSets/Segmentation/
-rm -rf data/pascal/ImageSets/list
+python -m model.checkpoint original.pt converted.pt
 ```
 
-This is how the dataset should look like
-```bash
-/data
-└── pascal
-    ├── Annotations
-    ├── ImageSets
-    │   └── Segmentation 
-    │       ├── test.txt
-    │       ├── trainaug.txt # ADDED!!
-    │       ├── train.txt
-    │       ├── trainvalaug.txt # ADDED!!
-    │       ├── trainval.txt
-    │       └── val.txt
-    ├── JPEGImages
-    ├── SegmentationObject
-    ├── SegmentationClass
-    └── SegmentationClassAug # ADDED!!
-        └── 2007_000032.png
-```
+The converter removes the unused CLIP query/key projections, moves the dense text priors into the prior adapter, and maps the original affinity and decoder keys to their corresponding modules. The original files can still be used directly with `--load`.
 
+## Regression results
 
+The refactored implementation was evaluated against the original checkpoints on PASCAL-5i and COCO-20i (four folds, 1,000 episodes per fold and shot setting). All 24 evaluations matched the pre-refactor mIoU and FB-IoU at the logged precision of 0.01 percentage points.
 
-## training
-```
-CUDA_VISIBLE_DEVICES=0 python train.py --fold=0 --benchmark=pascal --bsz=16 --niter=100 --logpath=pascal/CLIPRN101  --nworker=8 --lr=1e-4
-```
-
-## testing
-
-```
-CUDA_VISIBLE_DEVICES=0 python test.py --fold=0 --benchmark=pascal --bsz=16 --visualize --nworker=4 --load=checkpoints/pascal5i-CLIPRN101/fold0/epoch_65_miou_76.80891418457031.pt
-```
-
-## trained model for pascal-5i under CLIP-RN101
-see:
-```
-checkpoints/pascal5i-CLIPRN101
-```
+| Dataset | Backbone | 1-shot mIoU | 1-shot FB-IoU | 5-shot mIoU | 5-shot FB-IoU |
+| --- | --- | ---: | ---: | ---: | ---: |
+| PASCAL-5i | CLIP-RN101 | 77.62 | 86.23 | 78.57 | 86.92 |
+| COCO-20i | CLIP-RN101 | 59.42 | 78.47 | 61.79 | 79.38 |
+| COCO-20i | CLIP-RN50 | 54.27 | 75.79 | 57.03 | 76.69 |
 
 ## Citation
 ```bibtex

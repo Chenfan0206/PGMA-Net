@@ -24,7 +24,7 @@ def mean(x):
 def to_cuda(batch):
     for key, value in batch.items():
         if isinstance(value, torch.Tensor):
-            batch[key] = value.cuda()
+            batch[key] = value.to('cuda' if torch.cuda.is_available() else 'cpu')
     return batch
 
 

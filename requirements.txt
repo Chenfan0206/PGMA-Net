@@ -1,0 +1,11 @@
+# Install the CUDA build of torch and torchvision for your GPU first.
+torch>=2.0
+torchvision>=0.15
+numpy>=1.24,<2
+opencv-python-headless==4.11.0.86
+albumentations==1.3.1
+einops>=0.6
+Pillow
+matplotlib
+tensorboardX
+tqdm

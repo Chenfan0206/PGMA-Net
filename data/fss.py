@@ -36,14 +36,12 @@ class DatasetFSS(Dataset):
         query_name, support_names, class_sample = self.sample_episode(idx)
         query_img, query_mask, support_imgs, support_masks = self.load_frame(query_name, support_names)
 
-        # query_img = self.transform(query_img)
         _tmp = self.transform(image=query_img, mask=query_mask)
         query_img = _tmp['image']
         query_mask = _tmp['mask']
 
         query_mask = F.interpolate(query_mask.unsqueeze(0).unsqueeze(0).float(), query_img.size()[-2:], mode='nearest').squeeze()
 
-        # support_imgs = torch.stack([self.transform(support_img) for support_img in support_imgs])
         _tmp = [self.transform(image=support_img, mask=support_mask) for support_img,
                 support_mask in zip(support_imgs, support_masks)]
         support_imgs = torch.stack([item['image'] for item in _tmp])
@@ -68,10 +66,8 @@ class DatasetFSS(Dataset):
         return batch
 
     def load_frame(self, query_name, support_names):
-        # query_img = Image.open(query_name).convert('RGB')
         query_img = cv2.cvtColor(cv2.imread(query_name), cv2.COLOR_BGR2RGB)
 
-        # support_imgs = [Image.open(name).convert('RGB') for name in support_names]
         support_imgs = [cv2.cvtColor(cv2.imread(name), cv2.COLOR_BGR2RGB) for name in support_names]
 
         query_id = query_name.split('/')[-1].split('.')[0]
@@ -84,11 +80,6 @@ class DatasetFSS(Dataset):
 
         return query_img, query_mask, support_imgs, support_masks
 
-    # def read_mask(self, img_name):
-    #     mask = torch.tensor(np.array(Image.open(img_name).convert('L')))
-    #     mask[mask < 128] = 0
-    #     mask[mask >= 128] = 1
-    #     return mask
 
     def read_mask(self, img_name):
         mask = np.array(Image.open(img_name).convert('L'))
@@ -130,16 +121,3 @@ class DatasetFSS(Dataset):
                 if os.path.basename(img_path).split('.')[1] == 'jpg':
                     img_metadata.append(img_path)
         return img_metadata
-
-
-
-if __name__=="__main__":
-    dataset = DatasetFSS(datapath='Datasets_HSN', fold=0, transform=None,
-                         split='test', shot=1, use_original_imgsize=False)
-    print(len(dataset))
-    for i in range(100):
-        batch = dataset[i]
-        print(batch['query_img'].shape, batch['query_mask'].shape, batch['query_name'])
-        print(batch['support_imgs'].shape, batch['support_masks'].shape, batch['support_names'])
-        print(batch['class_id'])
-        print('-----------------')

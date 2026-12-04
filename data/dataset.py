@@ -1,5 +1,4 @@
 r""" Dataloader builder for few-shot semantic segmentation dataset  """
-from torchvision import transforms
 from torch.utils.data import DataLoader
 
 from data.pascal import DatasetPASCAL
@@ -30,7 +29,6 @@ class FSSDataset:
             print("using strong augmentation")
             cls.train_transform = A.Compose([
                 A.RandomResizedCrop(height=400, width=400, p=1.0),
-                # A.RandomCrop(height=512, width=512, p=1.0),
                 A.HorizontalFlip(p=0.2),
                 A.VerticalFlip(p=0.2),
                 A.Rotate(limit=(-30, 30), border_mode=cv2.BORDER_REFLECT_101, p=0.2),
@@ -86,7 +84,6 @@ class FSSDataset:
         # Force randomness during training for diverse episode combinations
         # Freeze randomness during testing for reproducibility
         shuffle = split == 'trn'
-        # shuffle = True
 
         nworker = nworker if split == 'trn' else 0
         transform = cls.train_transform if split == 'trn' else cls.val_transform
@@ -98,8 +95,6 @@ class FSSDataset:
             split=split,
             shot=shot,
             use_original_imgsize=cls.use_original_imgsize,
-            # ex_num=cls.ex_num,
-            # ex_way=cls.ex_way,
             debug=cls.debug,
         )
         dataloader = DataLoader(

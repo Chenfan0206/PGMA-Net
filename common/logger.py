@@ -12,36 +12,11 @@ class AverageMeter:
 
     def __init__(self, dataset):
         self.benchmark = dataset.benchmark
-        self.class_ids_interest = dataset.class_ids
-        # self.class_ids_interest = torch.tensor(self.class_ids_interest).cuda()
-        self.class_ids_interest = torch.tensor(
-            self.class_ids_interest, device=torch.device('cuda')
-        )
-
-        if self.benchmark == 'pascal':
-            self.nclass = 20
-        elif self.benchmark == 'coco':
-            self.nclass = 80
-        elif self.benchmark == 'fss':
-            self.nclass = 1000
-        elif self.benchmark == 'pascal_extend':
-            self.nclass = 20
-        elif self.benchmark == 'coco_extend':
-            self.nclass = 80
-        elif self.benchmark == 'fss_extend':
-            self.nclass = 1000
-        else:
-            raise ValueError('Unknown benchmark: {}'.format(self.benchmark))
-
-        # self.intersection_buf = torch.zeros([2, self.nclass]).float().cuda()
-        # self.union_buf = torch.zeros([2, self.nclass]).float().cuda()
-
-        self.intersection_buf = torch.zeros(
-            [2, self.nclass], dtype=torch.float, device=torch.device('cuda')
-        )
-        self.union_buf = torch.zeros_like(
-            self.intersection_buf, dtype=torch.float, device=torch.device('cuda')
-        )
+        device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+        self.class_ids_interest = torch.tensor(dataset.class_ids, device=device)
+        self.nclass = {'pascal': 20, 'coco': 80, 'fss': 1000}[self.benchmark]
+        self.intersection_buf = torch.zeros(2, self.nclass, dtype=torch.float, device=device)
+        self.union_buf = torch.zeros_like(self.intersection_buf)
 
         self.ones = torch.ones_like(self.union_buf)
         self.loss_buf = []
@@ -100,45 +75,26 @@ class Logger:
 
     @classmethod
     def initialize(cls, args, training):
-        logtime = datetime.datetime.now().__format__('_%m%d_%H%M%S')
-        prefix = '_TEST_' if not training else '_TRAIN_'
+        logtime = datetime.datetime.now().strftime('_%m%d_%H%M%S')
         if training:
-            logpath = '{}/{}/{}/{}'.format(prefix, args.logpath, args.fold, logtime)
-            cls.logpath = os.path.join('logs', logpath + '.log')
-
+            cls.logpath = os.path.join('logs', '_TRAIN_', args.logpath, str(args.fold), logtime + '.log')
         else:
-            logpath = '{}/nshot_{}/{}'.format(args.load.replace('.pt',''),args.nshot, logtime)
-            cls.logpath = logpath
-
+            base = args.load.removesuffix('.pt') if args.load else os.path.join('logs', '_TEST_', args.benchmark)
+            cls.logpath = os.path.join(base, f'nshot_{args.nshot}', logtime)
         cls.benchmark = args.benchmark
-        os.makedirs(cls.logpath,exist_ok=True)
-        print('Log path: %s' % cls.logpath)
-
+        os.makedirs(cls.logpath, exist_ok=True)
+        print(f'Log path: {cls.logpath}')
         logging.basicConfig(
-            filemode='w',
-            filename=os.path.join(cls.logpath, 'log.txt'),
             level=logging.INFO,
-            # level=logging.DEBUG,
             format='%(message)s',
-            datefmt='%m-%d %H:%M:%S',
+            handlers=[
+                logging.FileHandler(os.path.join(cls.logpath, 'log.txt'), mode='w'),
+                logging.StreamHandler(),
+            ],
+            force=True,
         )
-
-        # Console log config
-        console = logging.StreamHandler()
-        console.setLevel(logging.INFO)
-        # console.setLevel(logging.DEBUG)
-        formatter = logging.Formatter('%(message)s')
-        console.setFormatter(formatter)
-        logging.getLogger('').addHandler(console)
-
-        # Tensorboard writer
-        cls.tbd_writer = SummaryWriter(os.path.join(cls.logpath, 'tbd/runs'))
-
-        # # Log arguments
-        # logging.info('\n:=========== Few-shot Seg. with HSNet ===========')
-        # for arg_key in args.__dict__:
-        #     logging.info('| %20s: %-24s' % (arg_key, str(args.__dict__[arg_key])))
-        # logging.info(':================================================\n')
+        if training:
+            cls.tbd_writer = SummaryWriter(os.path.join(cls.logpath, 'tbd/runs'))
 
     @classmethod
     def info(cls, msg):
@@ -147,49 +103,16 @@ class Logger:
 
     @classmethod
     def save_model_miou(cls, model, epoch, val_miou):
+        model = model.module if isinstance(model, torch.nn.DataParallel) else model
         torch.save(model.state_dict(), os.path.join(cls.logpath, 'epoch_{}_miou_{}.pt'.format(epoch, val_miou)))
         cls.info('Model saved @%d w/ val. mIoU: %5.2f.\n' % (epoch, val_miou))
 
     @classmethod
     def log_params(cls, model):
-        backbone_param = 0
-        learner_param = 0
-        for k in model.state_dict().keys():
-            n_param = model.state_dict()[k].view(-1).size(0)
-            if k.split('.')[0] in 'backbone':
-                if k.split('.')[1] in [
-                    'classifier',
-                    'fc',
-                ]:  # as fc layers are not used in HSNet
-                    continue
-                backbone_param += n_param
-            else:
-                learner_param += n_param
-        Logger.info('Backbone # param.: %d' % backbone_param)
-        Logger.info('Learnable # param.: %d' % learner_param)
-        Logger.info('Total # param.: %d' % (backbone_param + learner_param))
+        total = sum(parameter.numel() for parameter in model.parameters())
+        frozen = sum(parameter.numel() for parameter in model.parameters() if not parameter.requires_grad)
+        Logger.info(f'Frozen # param.: {frozen}')
+        Logger.info(f'Trainable # param.: {total - frozen}')
+        Logger.info(f'Total # param.: {total}')
 
-    @classmethod
-    def log_frozen_trainable_params(cls, model):
-        frozen_param = 0
-        trainable_param = 0
-        for k in model.state_dict().keys():
-            n_param = model.state_dict()[k].view(-1).size(0)
-            if k.requires_grad:
-                trainable_param += n_param
-            else:
-                frozen_param += n_param
-            # if k.split('.')[0] in 'backbone':
-            #     if k.split('.')[1] in [
-            #         'classifier',
-            #         'fc',
-            #     ]:  # as fc layers are not used in HSNet
-            #         continue
-            #     backbone_param += n_param
-            # else:
-            #     learner_param += n_param
-
-        Logger.info('Frozen # param.: %d' % frozen_param)
-        Logger.info('Trainable # param.: %d' % trainable_param)
-        Logger.info('Total # param.: %d' % (frozen_param + trainable_param))
-
+    log_frozen_trainable_params = log_params

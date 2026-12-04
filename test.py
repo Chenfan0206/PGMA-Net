@@ -115,7 +115,7 @@ def test_vitclip(model, dataloader, nshot):
     iou_lists = []
     labels = []
 
-    if args.benchmark=="pascal":
+    if args.benchmark in ("pascal", "coco"):
         for i in dataloader.dataset.class_ids:
             iou_lists.append(iou_per_class[i])
             labels.append("{}:{} IoU:{:.1f}".format(i, class_names[i],np.mean(iou_per_class[i])))
@@ -128,12 +128,7 @@ def test_vitclip(model, dataloader, nshot):
     
     bins = np.linspace(0, 100, 20)
 
-    if args.benchmark=="coco":
-        plt.figure(figsize=(10, 8))
-    if args.benchmark=="pascal":
-        plt.figure(figsize=(5, 4))
-
-    plt.figure(figsize=(5, 4))
+    plt.figure(figsize=(10, 8) if args.benchmark == "coco" else (5, 4))
     plt.hist(iou_lists, bins, label=labels)
     plt.legend(loc='upper left')
     plt.title('Fold:{} mIoU:{:.1f}'.format(args.fold,miou))
@@ -171,6 +166,7 @@ if __name__ == '__main__':
     parser.add_argument('--nworker', type=int, default=0)
     parser.add_argument('--fold', type=int, default=0, choices=[0, 1, 2, 3])
     parser.add_argument('--nshot', type=int, default=1)
+    parser.add_argument('--backbone', choices=['RN50', 'RN101'], default='RN101')
     parser.add_argument('--visualize', action='store_true')
     parser.add_argument('--load', type=str, default='')
     parser.add_argument('--debug', action='store_true')
@@ -181,7 +177,7 @@ if __name__ == '__main__':
 
     # Model initialization
 
-    model = mymodel()
+    model = mymodel(dataset='coco' if args.benchmark == 'coco' else 'voc', backbone=args.backbone)
 
     # model.eval()
     for param in model.parameters():
@@ -197,7 +193,7 @@ if __name__ == '__main__':
     if args.load != '':
         Logger.info('Loading model from %s...' % args.load)
         print('Loading model from %s...' % args.load)
-        model.load_state_dict(torch.load(args.load), strict=False)
+        model.load_state_dict(torch.load(args.load, map_location='cpu'), strict=False)
 
     else:
         Logger.info('No checkpoint found. Initializing model from scratch.')

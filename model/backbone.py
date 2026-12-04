@@ -213,12 +213,29 @@ elif backbone_name in ['ViT16', 'ViT32']:
 class Backbone(torch.nn.Module):
     def __init__(
         self,
+        dataset='voc',
+        backbone=backbone_name,
     ):
         super(Backbone, self).__init__()
 
+        self.backbone_name = backbone
+        backbone_info = CKPT_dict[backbone].copy()
+        text_path = f'repository/MaskCLIP/pretrain/{text_ckpt_name_mapping[dataset]}_{backbone}_clip_text.pth'
+        backbone_info['text_embeddings_path'] = text_path
         cfg = mmcv.Config(_cfg)
-        assert os.path.exists(CKPT_dict[backbone_name]['backbone_path'])
-        tmp = {'checkpoint': CKPT_dict[backbone_name]['backbone_path']}
+        if backbone != backbone_name:
+            if backbone not in ('RN50', 'RN101') or backbone_name not in ('RN50', 'RN101'):
+                raise ValueError('Runtime backbone selection supports RN50 and RN101')
+            cfg.model.backbone.depth = backbone_info['depth']
+        cfg.model.decode_head.text_categories = num_class[dataset]
+        cfg.model.decode_head.num_classes = num_class[dataset]
+        cfg.model.decode_head.in_channels = backbone_info['in_channels']
+        cfg.model.decode_head.text_channels = backbone_info['text_channels']
+        cfg.model.decode_head.text_embeddings_path = text_path
+        cfg.model.decode_head.visual_projs_path = backbone_info['visual_projs_path']
+        cfg.model.decode_head.other_args = backbone_info
+        assert os.path.exists(backbone_info['backbone_path'])
+        tmp = {'checkpoint': backbone_info['backbone_path']}
         cfg.merge_from_dict(tmp)
         cfg.model.pretrained = None
         cfg.model.train_cfg = None
@@ -294,15 +311,15 @@ class Backbone(torch.nn.Module):
             return out
 
     def get_all_stage_feats(self, imgs):
-        if backbone_name == 'RN50':
+        if self.backbone_name == 'RN50':
             self.feat_channels = [256, 512, 1024, 2048]
             self.nlayers = [3, 4, 6, 3]
             self.feat_ids = list(range(0, 17))
-        elif backbone_name == 'RN101':
+        elif self.backbone_name == 'RN101':
             self.feat_channels = [256, 512, 1024, 2048]
             self.nlayers = [3, 4, 23, 3]
             self.feat_ids = list(range(0, 34))
-        elif backbone_name == 'RN50x16':
+        elif self.backbone_name == 'RN50x16':
             self.feat_channels = [256, 512, 1024, 2048]
             self.nlayers = [6, 8, 18, 8]
             self.feat_ids = list(range(0, 41))
@@ -313,7 +330,7 @@ class Backbone(torch.nn.Module):
         self.stack_ids = torch.tensor(self.lids).bincount()[-4:].cumsum(dim=0)
 
         feats = []
-        if backbone_name in ['RN50', 'RN101']:
+        if self.backbone_name in ['RN50', 'RN101']:
             bottleneck_ids = reduce(
                 add, list(map(lambda x: list(range(x)), self.nlayers))
             )
@@ -347,7 +364,7 @@ class Backbone(torch.nn.Module):
 
         cos_similarities = []
         for idx,(query_feat, support_feat) in enumerate(zip(query_feats, support_feats)):
-            a = CKPT_dict[backbone_name]["nlayers"]
+            a = CKPT_dict[self.backbone_name]["nlayers"]
             tmp = a[0]+a[1]
             if idx < tmp:
                 continue
@@ -387,7 +404,7 @@ class Backbone(torch.nn.Module):
 
         cos_similarities = []
         for idx,(query_feat, support_feat) in  enumerate(zip(query_feats, support_feats)):
-            a = CKPT_dict[backbone_name]["nlayers"]
+            a = CKPT_dict[self.backbone_name]["nlayers"]
             tmp = a[0]+a[1]
             if idx < tmp:
                 continue
@@ -433,7 +450,7 @@ class Backbone(torch.nn.Module):
 
         _affinity = []
         for idx,(query_feat, support_feat) in enumerate(zip(query_feats, support_feats)):
-            a = CKPT_dict[backbone_name]["nlayers"]
+            a = CKPT_dict[self.backbone_name]["nlayers"]
             tmp = a[0]+a[1]
             if idx < tmp:
                 continue
@@ -470,7 +487,7 @@ class Backbone(torch.nn.Module):
 
         _affinity = []
         for idx,(query_feat, support_feat) in enumerate(zip(query_feats, support_feats)):
-            a = CKPT_dict[backbone_name]["nlayers"]
+            a = CKPT_dict[self.backbone_name]["nlayers"]
             tmp = a[0]+a[1]
             if idx < tmp:
                 continue

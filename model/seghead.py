@@ -26,7 +26,10 @@ import numpy as np
 import einops
 import math
 import random
-from mmcv.ops import sigmoid_focal_loss as _sigmoid_focal_loss
+try:
+    from mmcv.ops import sigmoid_focal_loss as _sigmoid_focal_loss
+except ImportError:
+    _sigmoid_focal_loss = None
 import functools
 import mmcv
 import torch.nn.functional as F
@@ -373,7 +376,7 @@ class FocalLoss(nn.Module):
             reduction_override if reduction_override else self.reduction)
         if self.use_sigmoid:
             num_classes = pred.size(1)
-            if torch.cuda.is_available() and pred.is_cuda:
+            if _sigmoid_focal_loss is not None and pred.is_cuda:
                 if target.dim() == 1:
                     one_hot_target = F.one_hot(target, num_classes=num_classes)
                 else:
@@ -627,7 +630,7 @@ class seghead(BaseDecodeHead):
         self.load_visual_projs()
 
     def load_text_embeddings(self):
-        loaded = torch.load(self.text_embeddings_path, map_location='cuda')
+        loaded = torch.load(self.text_embeddings_path, map_location='cpu')
         if loaded.shape[0] == 171:
            loaded = loaded[:80, :]
         self.text_embeddings[:, :] = loaded[:, :]
@@ -637,7 +640,7 @@ class seghead(BaseDecodeHead):
         )
 
     def load_visual_projs(self):
-        loaded = torch.load(self.visual_projs_path, map_location='cuda')
+        loaded = torch.load(self.visual_projs_path, map_location='cpu')
         attrs = ['proj'] if self.vit else ['q_proj', 'k_proj', 'v_proj', 'c_proj']
         for attr in attrs:
             current_attr = getattr(self, attr)

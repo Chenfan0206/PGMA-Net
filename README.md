@@ -1,97 +1,124 @@
 # PGMA-Net
 
-Visual and Textual Prior Guided Mask Assemble for Few-Shot Segmentation and Beyond. [Link to paper](https://arxiv.org/abs/2308.07539)
+**Visual and Textual Prior Guided Mask Assemble for Few-Shot Segmentation and Beyond**
 
-## Abstract
+[Paper](https://arxiv.org/abs/2308.07539) · [Model weights](https://github.com/Chenfan0206/PGMA-Net/releases)
 
-Few-shot segmentation (FSS) aims to segment the novel classes with a few annotated images. Due to CLIP's advantages of aligning visual and textual information, the integration of CLIP can enhance the generalization ability of FSS model. However, even with the CLIP model, the existing CLIP-based FSS methods are still subject to the biased prediction towards base classes, which is caused by the class-specific feature level interactions. To solve this issue, we propose a visual and textual Prior Guided Mask Assemble Network (PGMA-Net). It employs a class-agnostic mask assembly process to alleviate the bias, and formulates diverse tasks into a unified manner by assembling the prior through affinity. Specifically, the class-relevant textual and visual features are first transformed to class-agnostic prior in the form of probability map. Then, a Prior-Guided Mask Assemble Module (PGMAM) including multiple General Assemble Units (GAUs) is introduced. It considers diverse and plug-and-play interactions, such as visual-textual, inter- and intra-image, training-free, and high-order ones. Lastly, to ensure the class-agnostic ability, a Hierarchical Decoder with Channel-Drop Mechanism (HDCDM) is proposed to flexibly exploit the assembled masks and low-level features, without relying on any class-specific information. It achieves new state-of-the-art results in the FSS task, with mIoU of $77.6$ on $\text{PASCAL-}5^i$ and $59.4$ on $\text{COCO-}20^i$ in 1-shot scenario. Beyond this, we show that without extra re-training, the proposed PGMA-Net can solve bbox-level and cross-domain FSS, co-segmentation, zero-shot segmentation (ZSS) tasks, leading an any-shot segmentation framework.
+PGMA-Net is a prior-guided framework for few-shot segmentation. It brings together visual evidence from annotated support images and semantic knowledge from CLIP to segment previously unseen categories. Instead of relying on class-specific feature interactions, the network assembles class-agnostic probability maps using relationships within and across images.
 
-## motivation
-![motivation](assets/motivation.png)
+![PGMA-Net framework](assets/framework.png)
 
-## framework
-![framework](assets/framework.png)
+## Method
 
-## pascal-5i
-![framework](assets/pascal-5i.png)
+PGMA-Net builds a segmentation mask through three complementary components:
 
-## coco-20i
-![framework](assets/coco-20i.png)
+- **Prior Adapter** transforms textual and visual information into class-agnostic prior maps. Support annotations guide the visual priors, while CLIP provides semantic cues for the episode class.
+- **Prior-Guided Mask Assemble Module (PGMAM)** propagates and combines priors through support–support, support–query and query–query affinities. Its General Assemble Units (GAUs) bring parameter-free and high-order interactions into a common assembly process.
+- **Hierarchical Decoder with Channel-Drop Mechanism (HDCDM)** integrates assembled maps at multiple scales with low-level query features to produce the final segmentation mask.
+
+This formulation also supports settings beyond standard few-shot segmentation, including bounding-box supervision, cross-domain segmentation, co-segmentation and zero-shot segmentation. See the paper for the full evaluation.
+
+<details>
+<summary>Model components</summary>
+
+| Component | Location |
+| --- | --- |
+| CLIP ResNet visual encoder | `model/clip_resnet.py` |
+| Prior Adapter | `model/prior.py` |
+| Affinity extraction | `model/affinity.py` |
+| GAU and mask assembly | `model/mask_assembly.py` |
+| Hierarchical decoder | `model/decoder.py` |
+| Segmentation losses | `model/losses.py` |
+| Complete network | `model/backbone.py` |
+
+</details>
 
 ## Installation
 
-Install the CUDA-compatible PyTorch and torchvision build for your GPU, then install the remaining dependencies:
+Create a Python environment, install a CUDA-compatible build of [PyTorch and torchvision](https://pytorch.org/get-started/locally/), and install the remaining dependencies:
 
 ```bash
+conda create -n pgma-net python=3.11 -y
+conda activate pgma-net
+# Install torch and torchvision for your CUDA version, then:
 pip install -r requirements.txt
 ```
 
-The CLIP ResNet encoder, prior adapter, mask assembly and hierarchical decoder are implemented directly in PyTorch. The inference and training code does not require MaskCLIP, MMCV or MMSegmentation.
+The training and inference code is implemented in PyTorch; it does not require MaskCLIP, MMCV or MMSegmentation.
 
-## Model structure
+## Datasets
 
-| File | Responsibility |
-| --- | --- |
-| `model/clip_resnet.py` | Frozen CLIP-RN50 / CLIP-RN101 visual encoder |
-| `model/prior.py` | Prior Adapter for textual and support-guided visual maps |
-| `model/affinity.py` | Parameter-free support/query affinities |
-| `model/mask_assembly.py` | General Assemble Unit (GAU), PFMAU and HOMAU |
-| `model/decoder.py` | Hierarchical Decoder with Channel-Drop Mechanism (HDCDM) |
-| `model/losses.py` | Binary focal and Dice objective |
-| `model/backbone.py` | PGMA-Net forward pass |
-| `model/checkpoint.py` | Legacy checkpoint migration and strict loading |
+PASCAL-5<sup>i</sup> and COCO-20<sup>i</sup> use the four-fold episode lists included in `data/splits/`. The following steps build the corresponding image and category-mask directories from the original datasets.
 
-A forward pass processes one support image. The evaluation script averages predicted probabilities from all support images for multi-shot segmentation.
+### 1. Download the source data
 
-## Paper contributions in the implementation
+Set `RAW_DATA` to a directory for the downloaded files. Download and extract:
 
-The method section of the arXiv v1 paper describes a class-agnostic mapping from priors and affinities to segmentation masks. The forward pass follows that sequence. [Paper, Section III](https://arxiv.org/html/2308.07539v1#S3)
+- [PASCAL VOC 2012 train/validation](http://host.robots.ox.ac.uk/pascal/VOC/voc2012/VOCtrainval_11-May-2012.tar)
+- [Semantic Boundaries Dataset (SBD)](https://www2.eecs.berkeley.edu/Research/Projects/CS/vision/grouping/semantic_contours/benchmark.tgz)
+- COCO 2014 [training images](https://s3.amazonaws.com/images.cocodataset.org/zips/train2014.zip), [validation images](https://s3.amazonaws.com/images.cocodataset.org/zips/val2014.zip) and [train/validation annotations](https://s3.amazonaws.com/images.cocodataset.org/annotations/annotations_trainval2014.zip)
 
-1. **Prior Adapter** projects query and support features into CLIP's text space and selects the episode class, yielding query and support textual maps. It also produces visual maps using the support annotation and the support textual map.
-2. **Affinity Extractor** computes support self-affinity `A_ss`, support-to-query affinity `A_sq` and query self-affinity `A_qq`. A further query self-affinity uses the query textual map as its mask.
-3. **PGMAM** applies a shared GAU operation to a prior and its normalized affinity. PFMAU uses the parameter-free affinities, while HOMAU uses affinities refined by the two cross-attention layers.
-4. **HDCDM** fuses assembled maps across feature scales and combines them with low-level query features. During training, channel drop samples groups of maps and a PFMAU/HOMAU fusion weight.
+For example, after placing the archives in `$RAW_DATA`:
 
-At 384 × 384 input resolution, HOMAU refines the final stage's 12 × 12 affinities. Its nine maps are fused with the corresponding PFMAU maps before entering the decoder. When the final feature grid has a different number of positions, the released implementation uses the parameter-free affinities in both branches. The ordered channels below are shared across stages and must retain their order when loading trained decoder weights.
+```bash
+export RAW_DATA=/absolute/path/to/raw-datasets
+mkdir -p "$RAW_DATA/coco2014"
+tar -xf "$RAW_DATA/VOCtrainval_11-May-2012.tar" -C "$RAW_DATA"
+tar -xzf "$RAW_DATA/benchmark.tgz" -C "$RAW_DATA"
+unzip "$RAW_DATA/train2014.zip" -d "$RAW_DATA/coco2014"
+unzip "$RAW_DATA/val2014.zip" -d "$RAW_DATA/coco2014"
+unzip "$RAW_DATA/annotations_trainval2014.zip" -d "$RAW_DATA/coco2014"
+```
 
-| Channel | Input to the decoder |
-| --- | --- |
-| `query_text` | Query CLIP text prior |
-| `support_visual` | Support-mask-guided visual prior |
-| `query_self_from_text` | Query text prior assembled with `A_qq` |
-| `query_self_from_support_visual` | Support-guided visual prior assembled with `A_qq` |
-| `support_query_from_mask` | Support mask transferred through `A_sq` |
-| `support_query_from_text` | Support text prior transferred through `A_sq` |
-| `pseudo_support_visual` | Visual prior guided by the support text map |
-| `query_self_from_pseudo_support_visual` | That visual prior assembled with `A_qq` |
-| `pseudo_query_from_text` | Query text prior assembled with text-masked query self-affinity |
+The commands below expect `VOCdevkit/VOC2012`, `benchmark_RELEASE/dataset` and `coco2014` under `$RAW_DATA`. They can also be pointed at existing extracted datasets.
 
-### Details of the released implementation
+### 2. Prepare category masks
 
-The executable path preserves the published checkpoints' behavior. The paper's equations describe a maximum over cross-affinity for the visual prior, whereas the released implementation uses a masked support-feature average followed by cosine similarity. The text prior is selected after a softmax over classes. The released cross-attention also omits the layer normalization and feed-forward layers shown in the paper's high-order affinity equations. The paper describes ten concatenated priors and a cross-entropy/Dice objective, while the released code uses the nine channels above, fuses PFMAU/HOMAU in the final stage, and uses focal/Dice loss. These details are important when comparing this implementation with the paper's equations.
+Run these commands from the project root. Dataset preparation uses a separate environment with a pinned OpenCV version so that COCO polygon rasterization is reproducible:
 
-## Dataset layout
+```bash
+conda create -n pgma-data python=3.11 -y
+conda activate pgma-data
+pip install -r requirements-data.txt
 
-The episodic split files are included in `data/splits/`. Provide the datasets under the directory passed to `--datapath` (default: `Datasets_HSN`).
+python tools/prepare_datasets.py pascal \
+  --voc-root "$RAW_DATA/VOCdevkit/VOC2012" \
+  --sbd-root "$RAW_DATA/benchmark_RELEASE/dataset"
+
+python tools/prepare_datasets.py coco \
+  --images-root "$RAW_DATA/coco2014" \
+  --annotations-root "$RAW_DATA/coco2014/annotations"
+
+python tools/prepare_datasets.py check
+conda activate pgma-net
+```
+
+For PASCAL, SBD semantic labels are converted to PNG and the VOC labels are used when an image has both annotations. For COCO, non-crowd instance polygons are drawn in annotation order to create class-index masks; background is 0 and the 80 categories, ordered by COCO category ID, are labeled 1–80. The preparation script checks the files required by every fold before completing.
+
+Preparation writes masks from the source annotations; the included fold lists select the images used in each experiment.
+
+Either dataset can be prepared independently. To check only one, run `python tools/prepare_datasets.py check --dataset pascal` or `--dataset coco`.
+
+By default, the result is written to `Datasets_HSN/`. The image directories are symbolic links to the extracted source images, which must remain available. Masks are stored in the output directory. Use `--output-root /path/to/datasets` to choose another location; the script will not replace an existing `VOC2012` or `COCO2014` directory.
 
 ```text
 Datasets_HSN/
 ├── VOC2012/
-│   ├── JPEGImages/
-│   └── SegmentationClassAug/
+│   ├── JPEGImages/                 # link to VOC images
+│   └── SegmentationClassAug/       # VOC + SBD category masks
 └── COCO2014/
-    ├── train2014/
-    ├── val2014/
+    ├── train2014/                 # link to COCO training images
+    ├── val2014/                   # link to COCO validation images
     └── annotations/
-        ├── train2014/
+        ├── train2014/              # class-index PNG masks
         └── val2014/
 ```
 
-For COCO, use the preprocessed class-index PNG masks corresponding to the images in the supplied fold metadata. For Pascal, use VOC 2012 with the augmented segmentation masks (SBD).
+To use an existing dataset in this layout, skip preparation and run `python tools/prepare_datasets.py check --output-root /path/to/datasets`. Pass the same directory to `--datapath` during training or evaluation.
 
-## Inference
+## Evaluation
 
-The original [Pascal-5i RN101 release](https://github.com/Chenfan0206/PGMA-Net/releases/tag/ckpt_for_pacal5i_CLIPRN101) can be loaded directly. The inference script automatically migrates original checkpoint keys and validates the resulting state dictionary. No separate CLIP initialization files are needed for inference with a full checkpoint.
+Download the desired fold checkpoint from [Releases](https://github.com/Chenfan0206/PGMA-Net/releases). For example, evaluate PASCAL-5<sup>i</sup> fold 0 with CLIP-RN101:
 
 ```bash
 CUDA_VISIBLE_DEVICES=0 python test.py \
@@ -100,11 +127,19 @@ CUDA_VISIBLE_DEVICES=0 python test.py \
   --load=checkpoints/pascal5i-CLIPRN101/fold0/epoch_65_miou_76.80891418457031.pt
 ```
 
-For a COCO checkpoint, use `--benchmark=coco` and select `--backbone=RN50` or `--backbone=RN101`. Use `--nshot=5` for five-shot evaluation. Add `--visualize` to save episode predictions.
+Select folds 0–3 and their corresponding checkpoints. For COCO-20<sup>i</sup>, set `--benchmark=coco` and choose `--backbone=RN50` or `RN101`. Set `--nshot=5` for five-shot evaluation; predictions from the support images are combined by averaging their probabilities. Add `--visualize` to save predictions.
+
+The following results average the four folds, using 1,000 evaluation episodes per fold and setting:
+
+| Dataset | Backbone | 1-shot mIoU | 1-shot FB-IoU | 5-shot mIoU | 5-shot FB-IoU |
+| --- | --- | ---: | ---: | ---: | ---: |
+| PASCAL-5<sup>i</sup> | CLIP-RN101 | 77.62 | 86.23 | 78.57 | 86.92 |
+| COCO-20<sup>i</sup> | CLIP-RN101 | 59.42 | 78.47 | 61.79 | 79.38 |
+| COCO-20<sup>i</sup> | CLIP-RN50 | 54.27 | 75.79 | 57.03 | 76.69 |
 
 ## Training
 
-To initialize a new decoder, extract the frozen visual encoder and text priors from a complete matching checkpoint:
+Initialize the frozen visual encoder and text priors from a matching full checkpoint:
 
 ```bash
 python -m model.checkpoint \
@@ -112,7 +147,7 @@ python -m model.checkpoint \
   pretrained/clip/voc-RN101.pt --frozen-only
 ```
 
-For COCO, use the matching checkpoint and save the frozen weights as `pretrained/clip/coco-RN50.pt` or `pretrained/clip/coco-RN101.pt`. The code keeps the encoder and prior adapter frozen while training the mask assembly and hierarchical decoder.
+For COCO, extract the corresponding weights to `pretrained/clip/coco-RN50.pt` or `pretrained/clip/coco-RN101.pt`. The mask assembly and decoder are trained while the visual encoder and prior adapter remain frozen.
 
 ```bash
 CUDA_VISIBLE_DEVICES=0 python train.py \
@@ -120,29 +155,18 @@ CUDA_VISIBLE_DEVICES=0 python train.py \
   --niter=100 --logpath=pascal/CLIPRN101 --nworker=8 --lr=1e-4
 ```
 
-The optional legacy strong augmentation mode requires `imgaug` in addition to the listed dependencies.
+The optional strong augmentation mode additionally requires `imgaug`.
 
-## Migrating checkpoints
+## Checkpoints
 
-To export a checkpoint in the current layout:
+Released checkpoints can be passed directly to `--load`. To export the weights with the current module names, run:
 
 ```bash
 python -m model.checkpoint original.pt converted.pt
 ```
 
-The converter removes the unused CLIP query/key projections, moves the dense text priors into the prior adapter, and maps the original affinity and decoder keys to their corresponding modules. The original files can still be used directly with `--load`.
-
-## Regression results
-
-The refactored implementation was evaluated against the original checkpoints on PASCAL-5i and COCO-20i (four folds, 1,000 episodes per fold and shot setting). All 24 evaluations matched the pre-refactor mIoU and FB-IoU at the logged precision of 0.01 percentage points.
-
-| Dataset | Backbone | 1-shot mIoU | 1-shot FB-IoU | 5-shot mIoU | 5-shot FB-IoU |
-| --- | --- | ---: | ---: | ---: | ---: |
-| PASCAL-5i | CLIP-RN101 | 77.62 | 86.23 | 78.57 | 86.92 |
-| COCO-20i | CLIP-RN101 | 59.42 | 78.47 | 61.79 | 79.38 |
-| COCO-20i | CLIP-RN50 | 54.27 | 75.79 | 57.03 | 76.69 |
-
 ## Citation
+
 ```bibtex
 @article{chen2024visual,
   title={Visual and Textual Prior Guided Mask Assemble for Few-Shot Segmentation and Beyond},

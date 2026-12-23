@@ -69,16 +69,16 @@ This formulation also supports settings beyond standard few-shot segmentation, i
 
 ## Installation
 
-Create a Python environment, install a CUDA-compatible build of [PyTorch and torchvision](https://pytorch.org/get-started/locally/), and install the remaining dependencies:
+The following example installs PyTorch 2.6.0 and torchvision 0.21.0 on Linux with an NVIDIA driver that supports CUDA 12.4.
 
 ```bash
 conda create -n pgma-net python=3.9 -y
 conda activate pgma-net
-# Install torch and torchvision for your CUDA version, then:
-pip install -r requirements.txt
+python -m pip install torch==2.6.0 torchvision==0.21.0 --index-url https://download.pytorch.org/whl/cu124
+python -m pip install -r requirements.txt
 ```
 
-Training and validation use PyTorch.
+For a different CUDA version, choose a matching build from the [PyTorch installation guide](https://pytorch.org/get-started/previous-versions/#v260) and replace the PyTorch installation command above.
 
 ## Datasets
 

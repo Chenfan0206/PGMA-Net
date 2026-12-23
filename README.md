@@ -4,6 +4,16 @@
 
 [Paper](https://ieeexplore.ieee.org/document/10418263/) · [Model weights](https://github.com/Chenfan0206/PGMA-Net/releases)
 
+## Reproduce with an AI agent
+
+Copy this prompt into your coding agent.
+
+```text
+Follow the README at https://github.com/Chenfan0206/PGMA-Net to set up PGMA-Net.
+Run PASCAL-5i Fold 0 1-shot validation with the official CLIP-RN101 checkpoint.
+Report the final mIoU, FB-IoU and log path.
+```
+
 ## Official checkpoints (recommended)
 
 1. **Validate an official checkpoint.** Download the archive below, follow [Installation](#installation) and [Datasets](#datasets), then run the validation command.

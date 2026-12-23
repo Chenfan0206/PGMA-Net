@@ -70,27 +70,24 @@ class PGMANet(nn.Module):
 
         with torch.no_grad():
             query_features = self.backbone(query_image)
-            support_features = self.backbone(support_image)
-            priors = self.prior_adapter(
-                query_features[self.deep_start:],
-                support_features[self.deep_start:],
-                support_mask,
-                batch['class_id'],
-                output_size,
-            )
-            affinities = self.affinity_extractor(
-                query_features[self.deep_start:],
-                support_features[self.deep_start:],
-                support_mask,
-                priors.query_text,
-            )
-        training_free, high_order = self.mask_assembly(priors, affinities, self.final_stage_depth)
-        logits = self.decoder(training_free, high_order, query_features, output_size)
+            support_features = self.backbone(support_image)[self.deep_start:]
+        logits = self.decode_features(
+            query_features, support_features, support_mask, batch['class_id'], output_size
+        )
         return SegmentationOutput(
             logits,
             logits.argmax(dim=1),
             segmentation_loss(logits, batch['query_mask']),
         )
+
+    def decode_features(self, query_features, deep_support, support_mask, class_ids, output_size):
+        """Decode one support using precomputed encoder features."""
+        deep_query = query_features[self.deep_start:]
+        with torch.no_grad():
+            priors = self.prior_adapter(deep_query, deep_support, support_mask, class_ids, output_size)
+            affinities = self.affinity_extractor(deep_query, deep_support, support_mask, priors.query_text)
+        training_free, high_order = self.mask_assembly(priors, affinities, self.final_stage_depth)
+        return self.decoder(training_free, high_order, query_features, output_size)
 
 
 # Keep the original import name for existing callers.

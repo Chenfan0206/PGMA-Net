@@ -32,7 +32,7 @@ def fusion_block(in_channels, hidden_channels, out_channels, final=False):
     return nn.Sequential(*layers)
 
 
-def channel_drop_state():
+def channel_drop_state(*, require_drop=False):
     """Sample the original FSS, query-only and pseudo-support channel groups."""
     all_maps = [1] * len(MASK_CHANNELS)
     query_only = [1, 0, 0, 0, 0, 0, 0, 0, 0]
@@ -41,7 +41,7 @@ def channel_drop_state():
     support_affinity = [1, 1, 1, 1, 1, 1, 0, 0, 0]
     pseudo_support = [1, 0, 1, 0, 0, 0, 1, 1, 1]
     random_mask = [0] * 9
-    while not any(random_mask):
+    while not any(random_mask) or (require_drop and all(random_mask)):
         random_mask = [random.randint(0, 1) for _ in range(9)]
     random_weight = random.choice([1, 0, 0.5])
     states = [
@@ -57,7 +57,10 @@ def channel_drop_state():
         (support_affinity, 0),
         (random_mask, random_weight),
     ]
-    return random.choices(states, weights=[0.5, 0.13, 0.13] + [0.03] * 8)[0]
+    weights = [0.5, 0.13, 0.13] + [0.03] * 8
+    if require_drop:
+        return random.choices(states[1:], weights=weights[1:])[0]
+    return random.choices(states, weights=weights)[0]
 
 
 def upsample(values, *, size=None, scale_factor=None):
@@ -70,6 +73,7 @@ class HierarchicalDecoder(nn.Module):
     def __init__(self, stage_depths):
         super().__init__()
         self.stage_depths = stage_depths
+        self.episode_drop_probability = None
         self.stage4_encoder = conv_block(len(MASK_CHANNELS) * stage_depths[3], [16, 64, 128], [3, 3, 3])
         self.stage3_encoder = conv_block(len(MASK_CHANNELS) * stage_depths[2], [16, 64, 128], [5, 3, 3])
         self.deep_fusion = conv_block(256, [128, 128, 128], [3, 3, 3])
@@ -79,8 +83,20 @@ class HierarchicalDecoder(nn.Module):
 
     def forward(self, training_free, high_order, query_features, output_size):
         stage1, stage2, stage3, stage4 = self.stage_depths
-        mask, weight = channel_drop_state() if self.training else ([1] * len(MASK_CHANNELS), 0.5)
-        mask = training_free[0].new_tensor(mask).view(1, len(MASK_CHANNELS), 1, 1)
+        all_channels = ([1] * len(MASK_CHANNELS), 0.5)
+        reference = training_free[0]
+        if self.training and self.episode_drop_probability is not None:
+            masks, weights = zip(*[
+                channel_drop_state(require_drop=True)
+                if random.random() < self.episode_drop_probability else all_channels
+                for _ in range(reference.shape[0])
+            ])
+            mask = reference.new_tensor(masks)
+            weight = reference.new_tensor(weights).view(-1, 1, 1, 1)
+        else:
+            mask, weight = channel_drop_state() if self.training else all_channels
+            mask = reference.new_tensor(mask)
+        mask = mask.view(-1, len(MASK_CHANNELS), 1, 1)
 
         deep = einops.rearrange(training_free[-stage4:], 'l b c h w -> b (l c) h w')
         refined = einops.rearrange(high_order, 'l b c h w -> b (l c) h w')

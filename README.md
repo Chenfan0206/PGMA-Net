@@ -2,13 +2,47 @@
 
 **Visual and Textual Prior Guided Mask Assemble for Few-Shot Segmentation and Beyond**
 
-[Paper](https://arxiv.org/abs/2308.07539) · [Model weights](https://github.com/Chenfan0206/PGMA-Net/releases)
+[Paper](https://ieeexplore.ieee.org/document/10418263/) · [Model weights](https://github.com/Chenfan0206/PGMA-Net/releases)
+
+## Official checkpoints (recommended)
+
+1. **Validate an official checkpoint.** Download the archive below, follow [Installation](#installation) and [Datasets](#datasets), then run the validation command.
+2. [Train a new model](#training) if you want to reproduce the results with your own training run.
+
+Each archive contains the weights for all four folds. Extract the archive into the repository root, keeping the folder structure intact.
+
+| Dataset | Backbone | Official download | Fold 0 checkpoint |
+| --- | --- | --- | --- |
+| PASCAL-5<sup>i</sup> | CLIP-RN101 | [checkpoints.zip](https://github.com/Chenfan0206/PGMA-Net/releases/download/ckpt_for_pacal5i_CLIPRN101/checkpoints.zip) | `checkpoints/pascal5i-CLIPRN101/fold0/epoch_65_miou_76.80891418457031.pt` |
+| COCO-20<sup>i</sup> | CLIP-RN101 | [coco20i-CLIPRN101.zip](https://github.com/Chenfan0206/PGMA-Net/releases/download/coco20i-cliprn101-rn50/coco20i-CLIPRN101.zip) | `checkpoints/coco20i-CLIPRN101/fold0/epoch_50_miou_55.23356628417969.pt` |
+| COCO-20<sup>i</sup> | CLIP-RN50 | [coco20i-CLIPRN50.zip](https://github.com/Chenfan0206/PGMA-Net/releases/download/coco20i-cliprn101-rn50/coco20i-CLIPRN50.zip) | `checkpoints/coco20i-CLIPRN50/fold0/epoch_37_miou_49.84742736816406.pt` |
+
+### Validate an official checkpoint
+
+For PASCAL Fold 0 with CLIP-RN101, run the following from the repository root.
+
+```bash
+CUDA_VISIBLE_DEVICES=0 python test.py \
+  --benchmark pascal --backbone RN101 --fold 0 --nshot 1 \
+  --datapath Datasets_HSN --bsz 8 \
+  --load checkpoints/pascal5i-CLIPRN101/fold0/epoch_65_miou_76.80891418457031.pt
+```
+
+For COCO, set `--benchmark coco` and select `--backbone RN101` or `--backbone RN50`. Match `--load` to the dataset, backbone and fold. Use `--nshot 5` for five-shot validation and `--visualize` to save predicted masks.
+
+## Results (from the paper)
+
+![Table I. Few-shot segmentation results on PASCAL-5i](assets/pascal-5i.png)
+
+![Table II. Few-shot segmentation results on COCO-20i](assets/coco-20i.png)
+
+`test.py` uses 14 query views by default and switches to a single view with `--no-tta`.
+
+## Method
 
 PGMA-Net is a prior-guided framework for few-shot segmentation. It brings together visual evidence from annotated support images and semantic knowledge from CLIP to segment previously unseen categories. Instead of relying on class-specific feature interactions, the network assembles class-agnostic probability maps using relationships within and across images.
 
 ![PGMA-Net framework](assets/framework.png)
-
-## Method
 
 PGMA-Net builds a segmentation mask through three complementary components:
 
@@ -18,7 +52,7 @@ PGMA-Net builds a segmentation mask through three complementary components:
 
 This formulation also supports settings beyond standard few-shot segmentation, including bounding-box supervision, cross-domain segmentation, co-segmentation and zero-shot segmentation. See the paper for the full evaluation.
 
-<details>
+<details class="orca-details">
 <summary>Model components</summary>
 
 | Component | Location |
@@ -38,17 +72,19 @@ This formulation also supports settings beyond standard few-shot segmentation, i
 Create a Python environment, install a CUDA-compatible build of [PyTorch and torchvision](https://pytorch.org/get-started/locally/), and install the remaining dependencies:
 
 ```bash
-conda create -n pgma-net python=3.11 -y
+conda create -n pgma-net python=3.9 -y
 conda activate pgma-net
 # Install torch and torchvision for your CUDA version, then:
 pip install -r requirements.txt
 ```
 
-The training and inference code is implemented in PyTorch; it does not require MaskCLIP, MMCV or MMSegmentation.
+Training and validation use PyTorch.
 
 ## Datasets
 
 PASCAL-5<sup>i</sup> and COCO-20<sup>i</sup> use the four-fold episode lists included in `data/splits/`. The following steps build the corresponding image and category-mask directories from the original datasets.
+
+For the PASCAL example, download only VOC 2012 and SBD. Skip the COCO extraction and preparation commands and run `python tools/prepare_datasets.py check --dataset pascal` for the final check.
 
 ### 1. Download the source data
 
@@ -77,7 +113,7 @@ The commands below expect `VOCdevkit/VOC2012`, `benchmark_RELEASE/dataset` and `
 Run these commands from the project root. Dataset preparation uses a separate environment with a pinned OpenCV version so that COCO polygon rasterization is reproducible:
 
 ```bash
-conda create -n pgma-data python=3.11 -y
+conda create -n pgma-data python=3.9 -y
 conda activate pgma-data
 pip install -r requirements-data.txt
 
@@ -93,13 +129,11 @@ python tools/prepare_datasets.py check
 conda activate pgma-net
 ```
 
-For PASCAL, SBD semantic labels are converted to PNG and the VOC labels are used when an image has both annotations. For COCO, non-crowd instance polygons are drawn in annotation order to create class-index masks; background is 0 and the 80 categories, ordered by COCO category ID, are labeled 1–80. The preparation script checks the files required by every fold before completing.
-
-Preparation writes masks from the source annotations; the included fold lists select the images used in each experiment.
+For PASCAL, SBD semantic labels are converted to PNG and the VOC labels are used when an image has both annotations. For COCO, the script draws non-crowd instance polygons in annotation order and assigns class labels in category ID order. The preparation script checks the files required by every fold before completing.
 
 Either dataset can be prepared independently. To check only one, run `python tools/prepare_datasets.py check --dataset pascal` or `--dataset coco`.
 
-By default, the result is written to `Datasets_HSN/`. The image directories are symbolic links to the extracted source images, which must remain available. Masks are stored in the output directory. Use `--output-root /path/to/datasets` to choose another location; the script will not replace an existing `VOC2012` or `COCO2014` directory.
+By default, the result is written to `Datasets_HSN/`. The image directories are symbolic links to the extracted source images, which must remain available. Masks are stored in the output directory. Use `--output-root /path/to/datasets` to choose another location. The script will not replace an existing `VOC2012` or `COCO2014` directory.
 
 ```text
 Datasets_HSN/
@@ -116,55 +150,11 @@ Datasets_HSN/
 
 To use an existing dataset in this layout, skip preparation and run `python tools/prepare_datasets.py check --output-root /path/to/datasets`. Pass the same directory to `--datapath` during training or evaluation.
 
-## Evaluation
-
-Download the checkpoint archive for your dataset and backbone:
-
-| Dataset | Backbone | Checkpoints |
-| --- | --- | --- |
-| PASCAL-5<sup>i</sup> | CLIP-RN101 | [Download](https://github.com/Chenfan0206/PGMA-Net/releases/download/ckpt_for_pacal5i_CLIPRN101/checkpoints.zip) |
-| COCO-20<sup>i</sup> | CLIP-RN101 | [Download](https://github.com/Chenfan0206/PGMA-Net/releases/download/coco20i-cliprn101-rn50/coco20i-CLIPRN101.zip) |
-| COCO-20<sup>i</sup> | CLIP-RN50 | [Download](https://github.com/Chenfan0206/PGMA-Net/releases/download/coco20i-cliprn101-rn50/coco20i-CLIPRN50.zip) |
-
-Each archive contains checkpoints for all four folds. Extract the downloaded archive in the project directory; for example:
-
-```bash
-unzip coco20i-CLIPRN101.zip -d .
-```
-
-For the PASCAL archive, use `unzip checkpoints.zip -d .`. Checksums for the COCO archives and individual weights are available in the [COCO release](https://github.com/Chenfan0206/PGMA-Net/releases/tag/coco20i-cliprn101-rn50).
-
-For example, evaluate PASCAL-5<sup>i</sup> fold 0 with CLIP-RN101:
-
-```bash
-CUDA_VISIBLE_DEVICES=0 python test.py \
-  --benchmark=pascal --backbone=RN101 --fold=0 --nshot=1 \
-  --datapath=Datasets_HSN --bsz=8 \
-  --load=checkpoints/pascal5i-CLIPRN101/fold0/epoch_65_miou_76.80891418457031.pt
-```
-
-For COCO-20<sup>i</sup>, select the corresponding backbone and checkpoint. For example, evaluate fold 0 with CLIP-RN101:
-
-```bash
-CUDA_VISIBLE_DEVICES=0 python test.py \
-  --benchmark=coco --backbone=RN101 --fold=0 --nshot=1 \
-  --datapath=Datasets_HSN --bsz=8 \
-  --load=checkpoints/coco20i-CLIPRN101/fold0/epoch_50_miou_55.23356628417969.pt
-```
-
-Select folds 0–3 and their corresponding checkpoints. Set `--nshot=5` for five-shot evaluation; predictions from the support images are combined by averaging their probabilities. Add `--visualize` to save predictions.
-
-The following results average the four folds, using 1,000 evaluation episodes per fold and setting:
-
-| Dataset | Backbone | 1-shot mIoU | 1-shot FB-IoU | 5-shot mIoU | 5-shot FB-IoU |
-| --- | --- | ---: | ---: | ---: | ---: |
-| PASCAL-5<sup>i</sup> | CLIP-RN101 | 77.62 | 86.23 | 78.57 | 86.92 |
-| COCO-20<sup>i</sup> | CLIP-RN101 | 59.42 | 78.47 | 61.79 | 79.38 |
-| COCO-20<sup>i</sup> | CLIP-RN50 | 54.27 | 75.79 | 57.03 | 76.69 |
-
 ## Training
 
-Initialize the frozen visual encoder and text priors from a matching full checkpoint:
+### Reproduce the official results
+
+Start with the [official checkpoint](#official-checkpoints-recommended) for your dataset and backbone. The command below extracts the frozen CLIP encoder and class priors for PASCAL. Training initializes the mask assembly module and decoder from scratch.
 
 ```bash
 python -m model.checkpoint \
@@ -172,23 +162,22 @@ python -m model.checkpoint \
   pretrained/clip/voc-RN101.pt --frozen-only
 ```
 
-For COCO, extract the corresponding weights to `pretrained/clip/coco-RN50.pt` or `pretrained/clip/coco-RN101.pt`. The mask assembly and decoder are trained while the visual encoder and prior adapter remain frozen.
+For COCO, use the matching checkpoint and write the extracted weights to `pretrained/clip/coco-RN101.pt` or `pretrained/clip/coco-RN50.pt`.
+
+> [!WARNING]
+> Do not pass the full official checkpoint to `train.py --load`. First extract the frozen weights with `python -m model.checkpoint ... --frozen-only` as shown above. Loading the full checkpoint would also restore the trained mask assembly module and decoder.
 
 ```bash
-CUDA_VISIBLE_DEVICES=0 python train.py \
-  --benchmark=pascal --backbone=RN101 --fold=0 --bsz=16 \
-  --niter=100 --logpath=pascal/CLIPRN101 --nworker=8 --lr=1e-4
+CUDA_VISIBLE_DEVICES=0 python train.py --logpath pascal/RN101
 ```
 
-The optional strong augmentation mode additionally requires `imgaug`.
+The command trains CLIP-RN101 on PASCAL Fold 0 for 100 epochs with AdamW, a constant learning rate of `3e-4`, batch size 16 and 8 data workers. Channel masking and attention dropout are active only during epoch 0. Both trainable modules continue to receive gradient updates throughout training.
 
-## Checkpoints
+The default `--policy legacy` implements this recipe. `standard`, `disabled` and `scheduled` are experimental options and are not used to reproduce the official results.
 
-Released checkpoints can be passed directly to `--load`. To export the weights with the current module names, run:
+### Resume training
 
-```bash
-python -m model.checkpoint original.pt converted.pt
-```
+The run directory printed at startup contains `config.json`, the saved checkpoints and `last.pt`. To continue from an epoch boundary, repeat the training command with `--resume /path/to/last.pt`. Keep the training settings and GPU count unchanged. Retain the previous best checkpoint because the new directory contains only subsequent improvements.
 
 ## Citation
 

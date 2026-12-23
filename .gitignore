@@ -3,9 +3,12 @@ checkpoints/
 Datasets_HSN
 logs/
 *.pyc
+__pycache__/
+.pytest_cache/
 vis
 repository
 data/VOCdevkit 
 log
 logs
 pretrained/
+pgma-repro-notes/

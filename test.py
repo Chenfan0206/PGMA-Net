@@ -16,6 +16,7 @@ from data.class_names import COCO_CLASSES, PASCAL_CLASSES
 from data.dataset import FSSDataset
 from model.backbone import PGMANet
 from model.checkpoint import load_checkpoint
+from model.tta import ANGLES, MultiViewInference
 
 
 def predict_episode(model, batch, shot):
@@ -42,7 +43,7 @@ def evaluate(model, dataloader, args):
 
     for index, batch in enumerate(tqdm(dataloader)):
         batch = utils.to_cuda(batch)
-        prediction = predict_episode(model, batch, args.nshot)
+        prediction = model(batch) if args.tta else predict_episode(model, batch, args.nshot)
         intersection, union = Evaluator.classify_prediction(prediction.clone(), batch)
         meter.update(intersection, union, batch['class_id'], loss=None)
         meter.write_process(index, len(dataloader), epoch=-1, write_batch_idx=1)
@@ -86,7 +87,7 @@ def save_histogram(class_ious, args, miou):
     plt.close()
 
 
-def parse_args():
+def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--datapath', default='./Datasets_HSN')
     parser.add_argument('--benchmark', choices=['pascal', 'coco', 'fss'], default='pascal')
@@ -96,10 +97,15 @@ def parse_args():
     parser.add_argument('--bsz', type=int, default=1)
     parser.add_argument('--nworker', type=int, default=0)
     parser.add_argument('--load', default='')
+    parser.add_argument('--no-tta', dest='tta', action='store_false',
+                        help='Use single-view inference instead of the default 14 views')
     parser.add_argument('--visualize', action='store_true')
     parser.add_argument('--debug', action='store_true')
     parser.add_argument('--strong_aug', type=bool, default=False)
-    return parser.parse_args()
+    args = parser.parse_args(argv)
+    if args.nshot < 1:
+        parser.error('--nshot must be positive')
+    return args
 
 
 def main():
@@ -117,6 +123,11 @@ def main():
     model.requires_grad_(False)
     device = torch.device('cuda:0' if torch.cuda.is_available() else 'cpu')
     Logger.info(f'# available GPUs: {torch.cuda.device_count()}')
+    if args.tta:
+        Logger.info(f'Inference: 14 views, angles={ANGLES}, horizontal flips, equal weights')
+        model = MultiViewInference(model)
+    else:
+        Logger.info('Inference: single view (--no-tta)')
     model = nn.DataParallel(model).to(device)
 
     Evaluator.initialize()

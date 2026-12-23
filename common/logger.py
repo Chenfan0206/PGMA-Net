@@ -80,7 +80,8 @@ class Logger:
             cls.logpath = os.path.join('logs', '_TRAIN_', args.logpath, str(args.fold), logtime + '.log')
         else:
             base = args.load.removesuffix('.pt') if args.load else os.path.join('logs', '_TEST_', args.benchmark)
-            cls.logpath = os.path.join(base, f'nshot_{args.nshot}', logtime)
+            mode = 'tta14' if args.tta else 'single'
+            cls.logpath = os.path.join(base, f'nshot_{args.nshot}', mode, logtime)
         cls.benchmark = args.benchmark
         os.makedirs(cls.logpath, exist_ok=True)
         print(f'Log path: {cls.logpath}')
